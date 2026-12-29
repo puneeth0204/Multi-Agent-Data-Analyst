@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APP_TITLE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f9;color:#142942;font:15px/1.5 system-ui,sans-serif}
+header{background:#122740;color:white;padding:24px 0 36px}main,header div{width:min(1120px,93%);margin:auto}
+h1{margin:8px 0 2px;letter-spacing:-1px;font-size:clamp(26px,4vw,38px)}h2{font-size:18px;margin:0 0 14px}
+small{color:#80e4c7;letter-spacing:2px;font-weight:700}header span{color:#cad8ea}
+main{margin-top:-18px;margin-bottom:50px}section,article{background:white;border:1px solid #dde4ed;padding:20px;border-radius:14px;margin-bottom:14px}
+.flex,#metrics{display:flex;gap:14px;flex-wrap:wrap;align-items:end}
+label{flex:1;min-width:190px;font-weight:600}input:not([type=checkbox]){display:block;margin-top:6px;width:100%;padding:10px;border:1px solid #ccd7e3;border-radius:8px;font:inherit;font-weight:400}
+button{border:none;border-radius:8px;padding:12px 17px;font:inherit;font-weight:600;cursor:pointer;background:#e8eff7;color:#183759}
+#run{background:#07695e;color:white}button:hover{filter:brightness(.93)}button:disabled{opacity:.6}
+#metrics article{flex:1;min-width:120px;color:#526580}b{display:block;font-size:29px;color:#132b48}
+#mode{color:#067260;font-weight:600}#message{color:#a42c24}p{margin:10px 0;overflow-wrap:anywhere}
+.bar{display:grid;grid-template-columns:minmax(85px,21%) 1fr minmax(64px,18%);gap:10px;align-items:center;margin:9px 0;overflow-wrap:anywhere}
+.track{background:#edf3f8;border-radius:5px}i{display:block;height:14px;background:#138876;border-radius:5px}
+.scroll{overflow:auto;max-height:420px}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{padding:10px;border-bottom:1px solid #e1eaf1;overflow-wrap:anywhere;min-width:85px}th{background:#eff5fb;position:sticky;top:0}
+#notes{white-space:pre-wrap;font:14px/1.6 monospace;color:#445977}#source{color:#566983;font-size:14px}
+@media print{.controls,button{display:none}.scroll{max-height:none;overflow:visible}header{color:black}}
+</style>
+<header><div><small>● &nbsp; LOCAL WORKSPACE</small><h1>APP_TITLE</h1><span id="intro"></span></div></header>
+<main>
+<section class="controls"><div class="flex">
+<label id="ref">Reference CSV<input id="baseline" type="file" accept=".csv"></label>
+<label>Input CSV<input id="csv" type="file" accept=".csv"></label>
+<label id="ask">Question<input id="question" value="total revenue by region"></label>
+<button id="run">Run analysis</button><button id="demo">Load demo</button></div>
+<p id="source"></p><label><input type="checkbox" id="ai"> Use local Ollama model</label>
+<p id="message" role="status"></p></section>
+<div id="results" hidden>
+<div id="metrics"></div>
+<section><div id="mode"></div><p id="summary"></p><p id="notes"></p></section>
+<section><h2 id="heading"></h2><div id="chart"></div></section>
+<section><h2>Results</h2><div id="table" class="scroll"></div></section>
+<section><h2 id="detail"></h2><div id="profile" class="scroll"></div></section>
+<div class="flex"><button id="download">Download JSON</button><button onclick="window.print()">Print / Save PDF</button></div>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);
+const sentinel=document.title==='DataSentinel';
+$('ref').hidden=!sentinel;$('ask').hidden=sentinel;
+$('intro').textContent=sentinel?'Compare batches, investigate drift and review data quality.':'Explore a CSV with a question and check the SQL behind the answer.';
+$('run').textContent=sentinel?'Run scan':'Run analysis';
+$('source').textContent=sentinel?'Select both files to compare your data. Record numbers start at 1 after the header.':'Try “average revenue by category”, “count by region” or “max units by month”.';
+function add(parent,tag,text){
+ const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;
+}
+const fmt=v=>typeof v==='number'?v.toLocaleString('en-US',{maximumFractionDigits:6}):v;
+function table(id,headers,rows){
+ $(id).replaceChildren();const t=add($(id),'table','');
+ for(const [i,row] of [headers,...rows.slice(0,200)].entries()){
+  const tr=add(t,'tr','');for(const v of row)add(tr,i?'td':'th',fmt(v));
+ }
+ if(!rows.length)add($(id),'p','No findings.');
+ if(rows.length>200)add($(id),'p','First 200 shown. Download JSON for the full result.');
+}
+function render(data){
+ $('metrics').replaceChildren();
+ for(const [label,value] of data.metrics)add(add($('metrics'),'article',label),'b',fmt(value));
+ for(const key of ['summary','mode','heading','detail'])$(key).textContent=data[key];
+ $('notes').textContent=data.alerts.join('\n');
+ $('chart').replaceChildren();
+ const max=Math.max(...data.chart.map(item=>Math.abs(item[1])))||1;
+ for(const [label,value] of data.chart){
+  const row=add($('chart'),'div','');row.className='bar';add(row,'span',label);
+  const track=add(row,'div','');track.className='track';const bar=add(track,'i','');
+  bar.style.width=(Math.abs(value)/max*100)+'%';if(value<0)bar.style.background='#c85636';
+  add(row,'span',fmt(value));
+ }
+ if(!data.chart.length)add($('chart'),'p','No row-level issues.');
+ table('table',data.columns,data.rows);table('profile',data.extra,data.more);
+ $('download').onclick=()=>{
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  a.download='APP_TITLE-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+ };
+ $('results').hidden=false;
+}
+async function run(reset){
+ $('results').hidden=true;$('message').textContent='Processing…';
+ const controls=document.querySelectorAll('.controls input,.controls button');controls.forEach(c=>c.disabled=true);
+ try{
+  const payload=await (await fetch('/demo')).json();
+  if(reset){$('csv').value='';$('baseline').value='';$('question').value=payload.question;$('ai').checked=false}
+  const file=$('csv').files[0],ref=$('baseline').files[0];
+  if(sentinel&&!!file!==!!ref)throw Error('Select both the reference and the input CSV.');
+  if(file)payload.csv=await file.text();if(ref)payload.baseline=await ref.text();
+  payload.question=$('question').value;payload.ai=$('ai').checked;
+  const result=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const data=await result.json();if(!result.ok)throw Error(data.error);
+  data.source=file?file.name:'Synthetic demo';if(ref)data.reference=ref.name;if(!sentinel)data.question=payload.question;
+  render(data);$('message').textContent='';$('mode').textContent=data.source+' · '+data.mode;
+ }catch(e){$('message').textContent=e.message}finally{controls.forEach(c=>c.disabled=false)}
+}
+$('demo').onclick=()=>run(true);$('run').onclick=()=>run(false);
+document.querySelectorAll('input').forEach(e=>e.oninput=()=>$('results').hidden=true);
+$('question').onkeydown=e=>{if(e.key==='Enter')run(false)};
+run(true);
+</script></html>
